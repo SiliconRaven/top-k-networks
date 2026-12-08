@@ -1,0 +1,425 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[left=1in,right=1in,top=0.9in,bottom=0.9in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\Uhat}{\widehat{U}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\w}{\operatorname{w}}
+
+\title{\textbf{The Exact Comparator Complexity of Unordered Four-Selection Networks}}
+
+\author{
+  SiliconRaven\thanks{Code and Lean~4 formalization: \url{https://github.com/SiliconRaven/top-k-networks} (Apache-2.0). This paper is licensed under CC BY 4.0 (\url{https://creativecommons.org/licenses/by/4.0/}).}
+}
+
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We determine the exact minimum number of compare-exchange gates required by a comparator network that selects the four largest of $n$ inputs in arbitrary order onto four fixed output wires. Specifically, for every integer $n \ge 6$,
+\[
+  \Uhat_4(n) = 3n - 10.
+\]
+This confirms an expectation recorded by Knuth in \emph{The Art of Computer Programming}, Volume~3 (\S5.3.4), and resolves the remaining open range $n \ge 13$ left by Tomar's recent bound $\Uhat_4(n) \ge 3n-11$ and exhaustive confirmation for $6 \le n \le 12$.
+
+For the upper bound, we formulate a five-wire state invariant generalizing Green's sequential construction and exhibit a 14-gate, depth-5 binary merger of two five-wire states, yielding a standard-orientation network of exact size $3n - 10$ and depth $O(\log n)$ (for example, $32$ gates and depth $10$ at $n=14$). For the lower bound, we combine a weight-level potential function, a marking-based projection onto a six-light-wire cut, a protected-root lemma, and prefix witness tracking to reduce every $n \ge 6$ to fifteen finite packing obstructions on six or seven wires with gate budgets at most~$7$. The entire exact-size theorem---covering the arbitrary-$n$ inductive construction, the zero-one principle with ties, the lower-bound reduction, and all fifteen finite exclusions via pure kernel reduction---is formally verified in Lean~4 without \texttt{sorry}, custom axioms, or native evaluation.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+A \emph{comparator network} on $n$ wires consists of a fixed sequence of compare-exchange gates, each connecting two distinct wires and routing their minimum to one designated output wire and their maximum to the other. Because the sequence of comparisons is fixed in advance independently of the input values, comparator networks provide a fundamental model of oblivious computation, with classical applications in hardware sorting, branchless SIMD/GPU kernels, and circuit complexity.
+
+Let $\Uhat_t(n)$ denote the minimum number of gates in a comparator network on $n$ wires that routes the $t$ largest inputs (counted with multiplicity) to $t$ fixed output wires in any order; such a network is an \emph{unordered $t$-selection network} (or $(t,n)$-selector). By symmetry, $\Uhat_t(n) = \Uhat_{n-t}(n)$. Classical work in Knuth's \emph{The Art of Computer Programming}, Volume~3~\cite{KnuthTAOCP3}, and the foundational papers of Alekseev~\cite{Alekseev1969} and Yao~\cite{Yao1980} established the basic landscape:
+\begin{itemize}[leftmargin=2em]
+  \item $\Uhat_1(n) = n - 1$ for $n \ge 1$, and $\Uhat_2(n) = 2n - 4$ for $n \ge 3$ (while ordered top-2 requires $2n-3$).
+  \item Alekseev's general lower bound~\cite{Alekseev1969} gives $\Uhat_t(n) \ge (n - t)\lceil \log_2(t + 1)\rceil$, which for $t = 4$ yields $\Uhat_4(n) \ge 3n - 12$.
+  \item For $t = 4$, M.~W.~Green's construction recorded in Knuth~\cite[Exercise~5.3.4--20(b)]{KnuthTAOCP3,KnuthErrata} achieves $\Uhat_4(n) \le 3n - 10$ for all $n \ge 6$, which Knuth expected to be exact.
+  \item Recently, Tomar~\cite{Tomar2026} improved the general lower bound to $\Uhat_4(n) \ge 3n - 11$ for all $n \ge 5$ using a weight-tracking method, and verified $\Uhat_4(n) = 3n - 10$ for $6 \le n \le 12$ via large-scale computation, leaving all $n \ge 13$ open.
+\end{itemize}
+
+In this note, we close the remaining gap for every $n \ge 6$ and simultaneously improve the depth of the $3n-10$ construction from $O(n)$ to $O(\log n)$.
+
+\begin{theorem}[Main Theorem]
+\label{thm:main}
+For every integer $n \ge 6$, the minimum number of compare-exchange gates in an unordered four-selection network on $n$ wires is
+\[
+  \Uhat_4(n) = 3n - 10.
+\]
+More precisely:
+\begin{enumerate}[label=(\alph*),leftmargin=2.2em]
+  \item \emph{(Upper bound.)} For every $n \ge 6$, there exists a comparator network of exact size $3n - 10$ and depth $O(\log n)$, using only standard ascending gates $(i,j)$ with $0 \le i < j < n$, that places the four largest elements of any input from any linear order (with ties counted by multiplicity) on the last four wires $\{n-4, n-3, n-2, n-1\}$.
+  \item \emph{(Lower bound.)} For every $n \ge 6$, any comparator network on $n$ wires---even allowing arbitrary gate orientations and any fixed four output wires---that selects the four largest elements on all injective inputs in $\N^n$ must contain at least $3n - 10$ gates.
+\end{enumerate}
+\end{theorem}
+
+The main methodological contribution of the lower bound is that it completely avoids $n$-dependent exhaustive search. Instead of attacking $n = 13, 14, \dots$ one size at a time, we reduce \emph{every} $n \ge 6$ to fifteen tiny six- or seven-wire packing obstructions with budgets between $3$ and $7$ gates. Every step of Theorem~\ref{thm:main}---both the inductive upper bound (for size) and the full lower bound including all fifteen finite obstructions---has been formally verified in Lean~4.24.0 (Section~\ref{sec:lean}), relying only on Lean's three standard axioms.
+
+\section{Model and Zero-One Principle}
+\label{sec:model}
+
+Let $\alpha$ be a finite wire set of cardinality $n$ (typically $\alpha = \{0,\dots,n-1\}$). A \emph{gate} is an ordered pair $g = (\mathrm{lo}, \mathrm{hi}) \in \alpha \times \alpha$ with $\mathrm{lo} \ne \mathrm{hi}$. Given a linear order $(\beta, \le)$ and a wire valuation $v : \alpha \to \beta$, applying $g$ produces the updated valuation $v'$ with
+\[
+  v'(\mathrm{lo}) = \min(v(\mathrm{lo}), v(\mathrm{hi})), \qquad
+  v'(\mathrm{hi}) = \max(v(\mathrm{lo}), v(\mathrm{hi})), \qquad
+  v'(i) = v(i) \ \text{for } i \notin \{\mathrm{lo}, \mathrm{hi}\}.
+\]
+Running a network $G = (g_1, \dots, g_m)$ applies the gates sequentially, producing $\mathrm{runVal}(G, v)$. Every gate merely swaps two wire values when out of order, so $\mathrm{runVal}(G, v) = v \circ \sigma$ for some input-dependent permutation $\sigma$ of $\alpha$. A network $G$ \emph{selects the four largest values} onto a fixed subset $\mathrm{out} \subseteq \alpha$ with $|\mathrm{out}| = 4$ if for every $v : \alpha \to \beta$,
+\[
+  \forall i \notin \mathrm{out},\ \forall j \in \mathrm{out},\quad \mathrm{runVal}(G, v)(i) \le \mathrm{runVal}(G, v)(j).
+\]
+A network on $\{0,\dots,n-1\}$ is \emph{standard} if every gate satisfies $\mathrm{lo} < \mathrm{hi}$.
+
+On Boolean inputs represented by the set $s \subseteq \alpha$ of wires holding~$1$ (called \emph{lit} wires), a gate $g = (\mathrm{lo}, \mathrm{hi})$ acts by sending $\mathrm{lo} \land \mathrm{hi}$ to $\mathrm{lo}$ and $\mathrm{lo} \lor \mathrm{hi}$ to $\mathrm{hi}$:
+\[
+  \mathrm{step}(g, s) =
+  \begin{cases}
+    (s \setminus \{\mathrm{lo}\}) \cup \{\mathrm{hi}\} & \text{if } \mathrm{lo} \in s \text{ and } \mathrm{hi} \notin s,\\
+    s & \text{otherwise.}
+  \end{cases}
+\]
+Thus $\mathrm{run}(G, \cdot)$ is monotone under inclusion and preserves cardinality: $|\mathrm{run}(G, s)| = |s|$.
+
+\begin{lemma}[Zero-one principle for unordered four-selection]
+\label{lem:zero-one}
+Let $G$ be a comparator network on $\alpha$ and let $\mathrm{out} \subseteq \alpha$ satisfy $|\mathrm{out}| = 4$. The following are equivalent:
+\begin{enumerate}[label=(\roman*),leftmargin=2.2em]
+  \item $\mathrm{run}(G, s) \subseteq \mathrm{out}$ for every $s \subseteq \alpha$ with $|s| \le 4$.
+  \item $G$ selects the four largest values onto $\mathrm{out}$ over every nontrivial linear order $\beta$.
+  \item $G$ selects the four largest values onto $\mathrm{out}$ over all injective inputs $v : \alpha \to \N$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}[Proof sketch]
+For any threshold $t \in \beta$, the upper set $\{i : t \le v(i)\}$ commutes with every gate. If (i) holds, then for any $s$ with $|s| \ge 4$, choosing a $4$-subset $s' \subseteq s$ gives $\mathrm{out} = \mathrm{run}(G, s') \subseteq \mathrm{run}(G, s)$ by monotonicity and cardinality preservation. Applying this to $t = \mathrm{runVal}(G, v)(i)$ for $i \notin \mathrm{out}$ forces at least four inputs $\ge t$, hence $t \le \mathrm{runVal}(G, v)(j)$ for all $j \in \mathrm{out}$, proving (ii). Clearly (ii) $\Rightarrow$ (iii). Conversely, given $|s| \le 4$, the injective input $v(i) = n + i$ for $i \in s$ and $v(i) = i$ for $i \notin s$ has threshold set $\{i : n \le v(i)\} = s$; if some $i \notin \mathrm{out}$ were lit in $\mathrm{run}(G, s)$, then (iii) would force every $j \in \mathrm{out}$ to be lit too, giving $|\mathrm{run}(G, s)| \ge 5 > |s|$, a contradiction.
+\end{proof}
+
+By a standard untangling argument (Knuth~\cite[Exercise~5.3.4--16]{KnuthTAOCP3}; formalized in \texttt{TopK.\allowbreak Standard.\allowbreak standardize}), any directed network selecting onto some $4$-wire set $\mathrm{out}$ can be rewired without adding gates into a standard network ($\mathrm{lo} < \mathrm{hi}$) whose output set is automatically the last four wires $\{n-4, n-3, n-2, n-1\}$.
+
+\section{Upper Bound: Five-Wire States and Logarithmic Depth}
+\label{sec:upper}
+
+By Lemma~\ref{lem:zero-one}, it suffices to consider Boolean inputs of Hamming weight at most~$4$.
+
+\begin{definition}[Five-wire state]
+Five active wires $(a,b,c,d,e)$ form a \emph{valid five-wire state} for an input block of size $m \ge 5$ if, on every Boolean input of total weight at most~$4$ to that block, all $1$s are retained among $\{a,b,c,d,e\}$ (all discarded wires are~$0$), and
+\begin{equation}
+\label{eq:invariant}
+  d = 1 \ \land\  e = 0 \implies a + b + c \ge 2.
+\end{equation}
+\end{definition}
+
+We construct a valid five-wire state on $n \ge 5$ wires using exactly $3n - 14$ gates, and then extract the four largest values with $4$ final gates.
+
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{Base $n = 5$ ($1$ gate):} Apply $(d, e)$. Since $d \le e$, the antecedent of~\eqref{eq:invariant} is false.
+  \item \textbf{Base $n = 6$ ($4$ gates):} On $(x,a,b,c,d,e)$, apply $(d,e),(x,a),(x,b),(x,d)$ and discard $x$. After $(d,e)$ we have $d \le e$; hence $x'=1$ would require $x=a=b=d=e=1$ (weight $5$), so $x'=0$. If $d'=1$ and $e'=0$, then initially $d=0$ and the final wire $d'$ received $1$ from $x$, forcing $a'=b'=1$ and $a'+b'+c' \ge 2$.
+  \item \textbf{Sequential extension $m \to m+2$ ($6$ gates):} Given a valid five-wire state $(a,b,c,d,e)$ and two new wires $(f,g)$, apply
+  \[
+    (f,g),\ (a,c),\ (a,e),\ (a,f),\ (b,d),\ (b,f),
+  \]
+  discard $a,b$, and keep $(c,d,e,f,g)$. Writing $a,\dots,g$ for the values immediately after $(f,g)$ (so $f \le g$), let $t = ace$ and $s = bd$. The discarded wires equal $tf$ and $s(f \lor t)$: $tf=1$ forces five $1$s ($a,c,e,f,g$); $st=1$ forces five $1$s ($a,b,c,d,e$); and $sf=1$ forces $b=d=f=g=1$, where either $e=1$ or~\eqref{eq:invariant} gives $a+c \ge 1$, again weight~$5$. The retained tuple is $(a\lor c,\, b\lor d,\, ac\lor e,\, f\lor t\lor s,\, g)$. If its fourth coordinate is $1$ and fifth is $0$, then $g=f=0$, so $t=1$ (forcing $a\lor c = ac\lor e = 1$) or $s=1$ (forcing $b\lor d = 1$, and either $e=1$ or $a\lor c=1$ by~\eqref{eq:invariant}). Hence~\eqref{eq:invariant} is preserved.
+  \item \textbf{Binary merge of two five-wire states ($14$ gates, $5$ parallel layers):} Given two valid five-wire states $(a,b,c,d,e)$ and $(f,g,h,i,j)$ whose combined weight is at most~$4$, apply the five-layer network of Table~\ref{tab:merge} and keep $(d,i,j,c,h)$ while discarding $(a,b,e,f,g)$. Exhaustive checking over all $2^{10}$ Boolean assignments (formally verified with zero axioms in \texttt{TopFour.\allowbreak merge\_checked} and \texttt{TopK.Upper}) confirms that all $1$s are retained in $(d,i,j,c,h)$ and~\eqref{eq:invariant} holds.
+  \item \textbf{Final extraction ($4$ gates):} On the final valid five-wire state $(a,b,c,d,e)$, apply $(a,b)$, $(a,e)$, $(a,c)$, $(a,d)$ and discard $a$. Then $a' = \min(a,b,c,d,e) = 0$ on every input of weight at most~$4$, so all $1$s land on $(b,c,d,e)$.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{The $14$-gate, $5$-layer merger of two five-wire states $(a,b,c,d,e)$ and $(f,g,h,i,j)$ into the new five-wire state $(d,i,j,c,h)$. Gates within each layer act on disjoint wires.}
+\label{tab:merge}
+\begin{tabular}{cl}
+\toprule
+Layer & Comparators (each $(x,y)$ routes $\min$ to $x$ and $\max$ to $y$) \\
+\midrule
+1 & $(f,d),\ (j,a),\ (c,h),\ (e,b)$ \\
+2 & $(a,d),\ (f,c),\ (j,h),\ (b,i)$ \\
+3 & $(e,j),\ (g,a),\ (b,c)$ \\
+4 & $(a,j),\ (g,c)$ \\
+5 & $(a,c)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{proposition}[Upper bound]
+\label{prop:upper}
+For every $n \ge 6$, there exists a standard unordered four-selection network of exact size $3n - 10$ and depth $O(\log n)$.
+\end{proposition}
+\begin{proof}
+For $5 \le n \le 9$, build a five-wire state sequentially from base $n=5$ (odd) or $n=6$ (even) in $3n-14$ gates. For $n \ge 10$, split into $\lfloor n/2 \rfloor$ and $\lceil n/2 \rceil$ wires, recursively construct two five-wire states, and apply Table~\ref{tab:merge}. Since
+\[
+  (3n_1 - 14) + (3n_2 - 14) + 14 = 3(n_1 + n_2) - 14,
+\]
+strong induction yields a five-wire state in $3n - 14$ gates. Adding the $4$-gate extraction gives $3n - 10$ gates, and standard rewiring preserves size and depth. The recursion tree has height $\lceil \log_2(n/5)\rceil$, each merge adds $5$ layers, and leaves and final extraction contribute $O(1)$ layers, giving depth $5\log_2 n + O(1)$. (For $n=14$, splitting $14 = 7+7$ yields $32$ gates and depth~$10$.)
+\end{proof}
+
+\section{Lower Bound Framework: Fuel, Normalization, and Projection}
+\label{sec:framework}
+
+We now prove that no unordered four-selection network on $n \ge 6$ wires has size at most $3n - 11$.
+
+\subsection{Weights and the fuel potential}
+
+At any point $p$ during execution of a network on $\alpha$, define the \emph{weight} $\w_p(i) \in \{1,2,3,4,5\}$ of wire $i \in \alpha$ to be the minimum cardinality of a Boolean input $s \subseteq \alpha$ that lights $i$ at $p$, capped at~$5$ (so $\w_p(i) = 5$ iff no input of weight $\le 4$ lights~$i$). Call wire $i$ a \emph{root} if $\w_p(i) = 1$, a \emph{double} if $\w_p(i) = 2$, \emph{light} if $\w_p(i) \le 2$, \emph{heavy} if $\w_p(i) \in \{3,4\}$, \emph{live} if $\w_p(i) \le 4$, and \emph{dead} if $\w_p(i) = 5$. Denote the corresponding wire sets by
+\[
+  R(p) = \{i : \w_p(i) = 1\}, \qquad L(p) = \{i : \w_p(i) \le 2\}, \qquad V(p) = \{i : \w_p(i) \le 4\}.
+\]
+At the start, every wire is a root and $R = L = V = \alpha$. By Lemma~\ref{lem:zero-one}(i), at the final state $t$ of any valid four-selector, every wire outside $\mathrm{out}$ is dead, so $V(t) = \mathrm{out}$ and $|V(t)| = 4$.
+
+Consider a gate comparing wires of weights $a \le b$. Its OR output has weight exactly~$a$, and its AND output has weight $c$ satisfying $b \le c \le \min(a + b, 5)$ (by taking the union of minimal witnesses and applying monotonicity). Moreover, if $a = b = 1$ then $c = 2$, because a weight-$1$ input lights only one wire at a time. Define the \emph{fuel} of state $p$ by
+\[
+  \Phi(p) := |R(p)| + |L(p)| + |V(p)| = 3n - \sum_{i \in \alpha} \lceil \log_2 \w_p(i) \rceil.
+\]
+Checking all pairs $1 \le a \le b \le 5$ shows that each gate decreases $\Phi$ by $0$ or $1$:
+\begin{itemize}[leftmargin=1.8em]
+  \item A gate has \emph{gain} ($\Delta\Phi = -1$) iff $\lceil \log_2 c \rceil = \lceil \log_2 b \rceil + 1$; otherwise it is \emph{wasted} ($\Delta\Phi = 0$).
+  \item In particular, a $(1,3)$ comparison is \emph{always} wasted (since $c \in \{3,4\}$ and $\lceil\log_2 3\rceil = \lceil\log_2 4\rceil = 2$).
+  \item Every non-wasted gate involving a heavy wire ($\w \in \{3,4\}$) must send its AND output to weight~$5$ (dead), and no non-wasted gate can touch a dead wire.
+  \item Every $(1,2)$ non-wasted gate produces an AND output of weight~$3$.
+\end{itemize}
+
+\begin{lemma}[Prefix zero-waste and six-light-wire cut]
+\label{lem:cut}
+Suppose a valid four-selection network $G$ on $n \ge 6$ wires has length $|G| \le 3n - 11$. Split $G = G_{\mathrm{pre}} \mathbin{\Vert} G_{\mathrm{post}}$ at the \emph{first} state $p$ where $|L(p)| = 6$. Then:
+\begin{enumerate}[label=(\roman*),leftmargin=2.2em]
+  \item Every gate in $G_{\mathrm{pre}}$ has gain ($\Delta\Phi = -1$); that is, there is \emph{zero waste before the cut~$p$}.
+  \item $3 \le |R(p)| \le 6$, and the final state $t$ satisfies $L(t) = V(t) = \mathrm{out}$ (all four outputs are light).
+  \item The suffix satisfies $|G_{\mathrm{post}}| \le (|R(p)| + 1) + (|V(p)| - 6)$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+At any state $q$ with $|L(q)| \ge 6$, we claim any suffix from $q$ to a final state $t$ with $|V(t)| = 4$ has length at least $\Phi(q) - 11$. Since $\Delta\Phi \in \{0, -1\}$, length is at least $\Phi(q) - \Phi(t)$. Because $|R(t)| \le |L(t)| \le |V(t)| = 4$, we have $\Phi(t) \le 12$, with equality iff $R(t) = L(t) = V(t)$ (all four outputs are roots and all other wires are dead). However, if $\Phi(t) = 12$ and $|G_{\text{tail}}| = \Phi(q) - 12$, then every gate in the tail has gain, which makes it impossible to ever eliminate the last wire of weight $2$ or $3$ (only a wasted $(1,3)\to(1,4)$ gate can reduce the count of weight-$2/3$ wires to zero); hence $q$ itself could contain only roots and dead wires, contradicting $|L(q)| \ge 6$ unless a root-root merge occurs, which creates a weight-$2$ wire. Thus $|G_{\text{tail}}| \ge \Phi(q) - 11$.
+
+Since $|L|$ starts at $n \ge 6$, drops by at most $1$ per gate, and ends at $\le 4$, a first state $p$ with $|L(p)| = 6$ exists. Before $p$, every intermediate state $q$ has $|L(q)| \ge 6$, so the remaining tail needs at least $\Phi(q) - 11$ gates. Since initially $\Phi = 3n$ and $|G| \le 3n - 11$, no gate in $G_{\mathrm{pre}}$ can waste a unit of fuel, giving~(i). At $p$, $|G_{\mathrm{post}}| \le \Phi(p) - 11 = (|R(p)| + 6 + |V(p)|) - 11 = (|R(p)| + 1) + (|V(p)| - 6)$, giving~(iii). Finally, $\Phi(t) \ge \Phi(p) - |G_{\mathrm{post}}| \ge 11$ forces $|L(t)| = 4$ and $|R(t)| \ge 3$; since $|R|$ never increases, $|R(p)| \ge |R(t)| \ge 3$.
+\end{proof}
+
+Note that Lemma~\ref{lem:cut} unifies both possible final output shapes ($\Phi(t) = 12$ with one post-cut waste, and $\Phi(t) = 11$ with zero waste everywhere): in \emph{both} cases, the entire prefix $G_{\mathrm{pre}}$ is waste-free and the suffix obeys the exact same budget~(iii).
+
+\subsection{Marking projection and the protected-root lemma}
+
+Fix the cut $p$ from Lemma~\ref{lem:cut}, and let $K \supseteq L(p)$ be a subset of wires to \emph{keep} (we will use $K = L(p)$ of size~$6$, or $K = L(p) \cup \{h\}$ of size~$7$ for a single heavy wire $h \in V(p) \setminus L(p)$). Mark every wire outside $K$. As we trace $G_{\mathrm{post}}$ forward, update the kept set $K$:
+\begin{itemize}[leftmargin=1.8em]
+  \item If a gate compares two kept wires, keep both outputs.
+  \item If a gate compares one kept wire and one marked wire, keep the OR output and mark the AND output.
+  \item If a gate compares two marked wires, mark both outputs.
+\end{itemize}
+Because every marked wire initially has weight $\ge 3$, induction shows every marked wire maintains actual weight $\ge 3$ throughout $G_{\mathrm{post}}$. At the end $t$, all four live outputs are light ($\w \le 2$), so every marked wire is dead ($\w = 5$). Each gate touching a marked wire decreases the number of live marked wires $|V \setminus K|$ by at most~$1$ (even when two marked heavy wires compare, their OR remains heavy). On test vectors that are $0$ on all marked wires, every gate touching a marked wire acts as a pure wire relabeling and can be bypassed. Deleting all marked gates gives a projected network on $K$ of length at most $|G_{\mathrm{post}}| - |V(p) \setminus K|$ that routes every sub-vector $s \subseteq K$ of a reachable weight-$\le 4$ state at $p$ into a fixed set of at most four outputs.
+
+\begin{lemma}[Projection and Protected-Root Lemma]
+\label{lem:project}
+At the cut $p$ of Lemma~\ref{lem:cut}:
+\begin{enumerate}[label=(\roman*),leftmargin=2.2em]
+  \item \emph{(Basic projection.)} For any $K \supseteq L(p)$, there exists a comparator network on $K$ of length at most $(|R(p)| + 1) + |K \cap (V(p) \setminus L(p))|$ that routes every $s \subseteq K$ dominated by a reachable weight-$\le 4$ state at $p$ into at most four fixed output wires. In particular, $K = L(p)$ has budget $|R(p)| + 1$, and $K = L(p) \cup \{h\}$ ($h$ heavy) has budget $|R(p)| + 2$.
+  \item \emph{(Protected root.)} Suppose $z \in R(p)$ is a root and $r \subseteq \alpha$ is an input of weight~$4$ such that at $p$, wire $z$ is \emph{dark} ($z \notin \mathrm{run}(G_{\mathrm{pre}}, r)$), and every lit heavy wire $i \in \mathrm{run}(G_{\mathrm{pre}}, r) \setminus L(p)$ of weight~$4$ admits some input $u$ of weight $\le 4$ lighting both $i$ and $z$ at~$p$. Then there exists a network on $L(p)$ of length \emph{at most $|R(p)|$} (saving one extra gate!) that packs every reachable sub-vector $s \subseteq L(p)$ \emph{containing $z$} into at most four fixed outputs.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+Part~(i) follows directly from Lemma~\ref{lem:cut}(iii) and $|V(p) \setminus K| = (|V(p)| - 6) - |K \cap (V(p) \setminus L(p))|$.
+
+For~(ii), track $z$ (along OR) and the lit wires of $r$ through $G_{\mathrm{post}}$ with $K = L(p)$. Because $|r| = 4$ and $|V(t)| = 4$, all four live wires at $t$---including the continuation of root $z$---must be lit on~$r$. Thus $z$ cannot remain dark to the end. At the first step where $z$ would become lit (or where a marked gate fails to kill its AND wire):
+\begin{itemize}[leftmargin=1.8em]
+  \item If an unmarked gate inside $K$ touches $z$, that gate is fixed (a no-op up to relabeling) on every test $s \subseteq K$ with $z \in s$; bypassing it saves one gate in the projection.
+  \item If a marked gate fails to kill its AND wire (i.e., $w(\mathrm{AND}) \le 4$), then that marked gate did not reduce $|V \setminus K|$ by~$1$; deleting all marked gates still removes at least $|V(p) \setminus K| + 1$ gates, again saving one gate.
+  \item Otherwise, every marked gate kills its AND wire ($w(\mathrm{AND}) = 5$), so on input $r$ no $1$ can enter the marked set from $K$, and lit marked wires only move via marked-marked OR gates. This preserves the invariant that every lit marked wire on $r$ either has weight~$3$ or has weight~$4$ with a weight-$\le 4$ co-lit witness with~$z$. Neither can light $z$ through a marked gate that kills AND: a $(1,3)$ gate has AND weight $\le 4$, and a $(1,4)$ gate with a co-lit witness also has AND weight $\le 4$.
+\end{itemize}
+In every case, at least one extra gate is saved on all tests containing~$z$, reducing the projected budget on $L(p)$ from $|R(p)| + 1$ to at most $|R(p)|$.
+\end{proof}
+
+\section{Fifteen Finite Packing Obstructions}
+\label{sec:finite}
+
+For a list of Boolean test rows (encoded as bitmasks on $w \in \{6, 7\}$ wires, with bit~$0$ denoting wire~$0$), say the instance is \emph{blocked} at budget $b$ if no comparator network of length $\le b$ (even embedded in a larger wire set) can route all $1$s of every test row into at most four fixed output positions.
+
+Representing each wire by the bitmask of test rows in which it is~$1$ turns each gate into replacing two column masks $(x, y)$ by $(x \land y, x \lor y)$ up to wire permutation. A gate is redundant if $x \land y \in \{x, y\}$, and at least $\mathrm{live} - 4$ gates are needed where $\mathrm{live}$ is the number of nonzero columns. Furthermore, if $c$ columns are pairwise disjoint in their pairwise-AND intersections (an independent set / clique condition), a stronger lower bound $\mathrm{live} + c - 8$ holds (\texttt{TopK.Finite.Clique}).
+
+\begin{lemma}[Finite obstructions]
+\label{lem:finite}
+Each of the fifteen instances in Table~\ref{tab:finite} is blocked at the stated budget~$b$.
+\end{lemma}
+
+\begin{table}[t]
+\centering
+\caption{The fifteen finite packing obstructions verified directly in the Lean~4 kernel (\texttt{TopK.Finite.blocked0}--\texttt{blocked14}). On $6$ wires, bits $0,1,2$ are roots $A,B,C$ and bits $3,4,5$ are doubles $U,V,W$ (in \texttt{blocked0}--\texttt{8}); or bits $0,1,2,3$ are roots and bits $4,5$ are doubles (in \texttt{blocked9}--\texttt{12}). Bit~$6$ ($=64$) is an extra heavy wire.}
+\label{tab:finite}
+\footnotesize
+\begin{tabular}{@{}lcc>{\raggedright\arraybackslash}p{4.8cm}>{\raggedright\arraybackslash}p{6.6cm}@{}}
+\toprule
+ID & $w$ & $b$ & Test row bitmasks & Role in lower bound \\
+\midrule
+\texttt{blocked0}  & 6 & 3 & 15, 23, 39, 25, 41, 49 & 3-root \texttt{000}, reduced budget ($A$ protected) \\
+\texttt{blocked1}  & 6 & 3 & 15, 23, 39, 25, 43, 51 & 3-root \texttt{001}, reduced budget ($A$ protected) \\
+\texttt{blocked2}  & 6 & 4 & 15, 23, 39, 27, 45, 54 & 3-root \texttt{012} (three distinct owners) \\
+\texttt{blocked3}  & 6 & 4 & \texttt{000} + 27, 29, 43, 45 & 3-root \texttt{000}, one double overlaps both others \\
+\texttt{blocked4}  & 6 & 4 & \texttt{001} + 27, 29 & 3-root \texttt{001}, $U,V$ overlap in $A$ \\
+\texttt{blocked5}  & 6 & 4 & \texttt{001} + 45, 53 & 3-root \texttt{001}, $W$ carries $\{A,C\}$-signals \\
+\texttt{blocked6}  & 7 & 5 & \texttt{000} + 71, 75, 83, 99 & 3-root \texttt{000} + heavy wire $H$ \\
+\texttt{blocked7}  & 7 & 5 & \texttt{001} + 71, 75, 83, 99 & 3-root \texttt{001} + heavy wire $H$ (on $A,B$) \\
+\texttt{blocked8}  & 7 & 5 & \texttt{001} + 71, 77, 85 & 3-root \texttt{001} + heavy wire $H$ (on $A,C$) \\
+\midrule
+\texttt{blocked9}  & 6 & 5 & 15, 51, 29, 27, 23, 46, 43, 39 & 4-root, distinct owners for the two doubles \\
+\texttt{blocked10} & 6 & 4 & 15, 49, 29, 27, 23, 45, 43, 39 & 4-root, same owner, reduced budget ($G$ protected) \\
+\texttt{blocked11} & 6 & 5 & \texttt{same} + 51, 53, 57 & 4-root, same owner, overlapping witnesses \\
+\texttt{blocked12} & 7 & 6 & \texttt{same} + 71, 75, 83, 99 & 4-root, same owner + heavy wire $C$ \\
+\midrule
+\texttt{blocked13} & 6 & 7 & all 15 weight-4 masks on 6 bits & 6-root cut ($k=0$); $\Uhat_4(6) \ge 8$ \\
+\texttt{blocked14} & 6 & 6 & 11 masks (5 roots + 1 double) & 5-root cut ($k=1$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Completing the Lower Bound}
+\label{sec:lower}
+
+At any state before or at the cut $p$, the roots partition the input set $\alpha$ into disjoint nonempty groups (by single-$1$ inputs). A root only changes its group when two roots compare, in which case their OR receives the union of the two groups and their AND becomes a double wire lit by every \emph{cross-group pair} (one point from each merged subgroup). Because a weight-$2$ input lights exactly two wires, every two-point witness of a double wire $d$ lies inside a single root's group; we call that root an \emph{owner} (or \emph{color}) of $d$. A double wire may have witnesses of multiple colors.
+
+By Lemma~\ref{lem:cut}(i), \emph{every gate before $p$ has zero waste}. Consequently, before $p$:
+\begin{itemize}[leftmargin=1.8em]
+  \item A weight-$3$ wire can never compare with a root (since $(1,3)$ is wasted).
+  \item A heavy wire ($\w \in \{3,4\}$) comparing with any wire forces AND to be dead ($\w = 5$), so the two inputs can never be simultaneously lit on a weight-$\le 4$ input.
+  \item When a double compares with a non-root, its OR output retains all of its two-point witnesses.
+  \item When a double compares with a root---called an \emph{exit}---the root cannot be an owner of any witness of that double (else AND would stay weight~$2$, wasted), and the AND output has weight~$3$.
+\end{itemize}
+
+At the cut $p$ ($|L(p)| = 6$, $3 \le |R(p)| \le 6$), $|R(p)| = 6$ is immediately excluded by \texttt{blocked13} (every four roots are lit by picking one representative each, budget~$7$) and $|R(p)| = 5$ is excluded by \texttt{blocked14} (budget~$6$, lighting either four roots or the double, its owner, and two other roots). Thus $|R(p)| \in \{3, 4\}$.
+
+\subsection{The four-root cut ($|R(p)| = 4$, two doubles)}
+\label{sec:four-root}
+
+Suppose $|R(p)| = 4$ and $p$ has two doubles $u, v$. By Lemma~\ref{lem:project}(i), the six-wire projection has budget~$5$ and any seven-wire projection ($L(p) \cup \{h\}$) has budget~$6$. Picking any witnesses of $u$ and $v$:
+\begin{enumerate}[leftmargin=2em]
+  \item \texttt{blocked9} forces all witnesses of $u$ and $v$ to belong to the \emph{same} unique root $G$.
+  \item \texttt{blocked11} forces no witness of $u$ to share a point with any witness of $v$.
+  \item \texttt{blocked10} together with Lemma~\ref{lem:project}(ii) implies $G$ is \emph{protected}: no weight-$4$ input can leave $G$ dark at $p$ while lighting no heavy weight-$4$ wire without a co-lit witness with $G$ (in particular, if all lit wires at $p$ have weight $\le 3$).
+  \item \texttt{blocked12} implies no heavy wire $C$ at $p$ and root $H \ne G$ can admit reachable masks $\{G, H, C, t\}$ for every $t \in L(p) \setminus \{G, H\}$.
+\end{enumerate}
+
+Consider the interval from the moment $t_4$ when the root count drops from $5$ to $4$ until the cut~$p$. No root-root gates occur in $[t_4, p]$, so the four root groups are fixed.
+
+\emph{Claim 1: No double in $[t_4, p]$ has a non-$G$ witness.}
+Otherwise, since every double at $p$ has only $G$-witnesses, follow such a double along non-root OR gates until it exits before $p$. Let $g$ be the \emph{last} exit before $p$ consuming a non-$G$ witness $\{x, y\} \subseteq H \ne G$, and let the remaining two roots be $J, K$. Every double after $g$ up to $p$ has only $G$-witnesses, hence cannot exit through~$G$.
+\begin{itemize}[leftmargin=1.8em]
+  \item If $g$ uses $J$ (or $K$), consider the weight-$4$ input $I = \{x, y, j, k\}$ ($j \in J, k \in K$). Right after $g$, the four lit wires are $H, J, K$ and a single weight-$3$ non-root $W$, with $G$ dark. Tracking $I$ to $p$, $W$ moves along OR at non-root gates (staying weight $2$ or $3$), cannot meet a root when weight~$3$, and when weight~$2$ has only $G$-witnesses so cannot exit through $G$ (thus exits only through a lit root in $\{H, J, K\}$, returning to weight~$3$). Hence at $p$, $G$ is dark and every lit wire has weight $\le 3$, contradicting the protected-root property of~$G$.
+  \item If $g$ uses $G$, its AND output $C$ has weight~$3$ and lights on $\{x, y, a\}$ for every $a \in G$. Following $C$ along non-root OR gates to $p$, $C$ cannot meet any root (wasted) nor any double $D$ (picking a $G$-witness $\{a_1, a_2\}$ of $D$ makes $\{x, y, a_1, a_2\}$ light both $C$ and $D$, wasting a $(2,3)$ gate). Thus $C$ arrives at $p$ as a weight-$3$ wire realizing $\{G, H, C, t\}$ for $t \in \{J, K\}$ (adding one point of $J$ or $K$) and for $t \in \{u, v\}$ (using $\{x,y\}$ plus a $G$-witness of~$t$), contradicting \texttt{blocked12}.
+\end{itemize}
+
+\emph{Claim 2: Contradiction from the $5 \to 4$ merge.}
+At $t_4$, the $5 \to 4$ root merge produces a double $L$ lit by all cross-group pairs of the merged root. By Claim~1, that root must be $G$, so $L$'s witnesses cover every point of $G$. Following $L$ along non-root OR gates: if $L$ reaches $p$ without exiting, its cross-$G$ pairs overlap any $G$-witness of the other double at $p$, contradicting \texttt{blocked11}. Otherwise $L$ exits before $p$ through some root $H \ne G$, producing a weight-$3$ wire $C$ lit by every cross-$G$ pair plus any point of $H$. By the same overlap argument, $C$ cannot meet any double or root before $p$, so it arrives at $p$ realizing $\{G, H, C, t\}$ for all $t \in L(p) \setminus \{G, H\}$, contradicting \texttt{blocked12}.
+
+\subsection{The three-root cut ($|R(p)| = 3$, three doubles)}
+\label{sec:three-root}
+
+Now suppose $|R(p)| = 3$ (roots $A, B, C$) and $p$ has three doubles $U, V, W$. By Lemma~\ref{lem:project}(i), the six-wire projection has budget~$4$ and any seven-wire projection has budget~$5$. Every choice of one witness per double must produce a repeated owner root (by \texttt{blocked2}, which excludes \texttt{012}). Call a repeated owner $A$. Then:
+\begin{enumerate}[leftmargin=2em]
+  \item By \texttt{blocked0}/\texttt{blocked1} and Lemma~\ref{lem:project}(ii), $A$ is \emph{protected}: on any weight-$4$ input leaving $A$ dark at $p$, at least one lit heavy weight-$4$ wire at $p$ must have no co-lit witness with~$A$.
+  \item By \texttt{blocked3} and \texttt{blocked4}, in \texttt{001} the two $A$-doubles have disjoint $A$-witnesses, and in \texttt{000} no double can overlap both others in~$A$.
+  \item \emph{At most two colors appear on $\{U, V, W\}$:} if all three colors appeared, Hall's condition together with \texttt{blocked2} forces two doubles to have only color $A$ and the third to have both $B$ and $C$, triggering \texttt{blocked5}.
+  \item \emph{Heavy-wire and absorption obstructions:} If a weight-$3$ wire $H$ at $p$ carries either all (cross-$A$ pairs)$\times X$ or all (cross-$X$ pairs)$\times A$ for $X \in \{B, C\}$, then $H$ triggers \texttt{blocked6} (in \texttt{000}), \texttt{blocked7} (in \texttt{001} with $X=B$), or \texttt{blocked8} (in \texttt{001} with $X=C$). Moreover, if those same three-point witnesses arrive instead on a double $D$ carrying the third color $B \notin \{A, X\}$ (write $X=C$), then either the other two doubles both have color $A$ (triggering \texttt{blocked5}), or one has color $A$ and the other has color $B$ (making $B$ a second repeated owner, so $B$ is protected, yet $\{A, C, D, \text{the } A\text{-double}\}$ is a weight-$4$ reachable mask leaving $B$ dark with no heavy wires lit, contradiction).
+\end{enumerate}
+
+\emph{Step 1: The last root merge ($4 \to 3$).}
+Let $t_3$ be the moment the root count drops from $4$ to $3$, merging two subgroups into a root $P$ and creating a double $L$ with all cross-$P$ pairs. Follow $L$ along non-root OR gates, and at any root gate follow AND. If $L$ exits before $p$ through root $Q \ne P$, its AND output has weight~$3$ and carries the family $\mathcal{F} = (\text{cross-}P) \times Q$. From then until $p$, $L$ preserves $\mathcal{F}$ while alternating between two states:
+\begin{itemize}[leftmargin=1.8em]
+  \item At weight~$3$, $L$ cannot meet any root nor any $P$- or $Q$-colored double (since $\mathcal{F}$ overlaps it within weight~$4$, forcing a $(2,3)$ waste). Hence $L$ can only return to weight~$2$ by absorbing a double of the third color $R \notin \{P, Q\}$.
+  \item At weight~$2$ (with color $R$), any exit must use $P$ or $Q$; since every triple in $\mathcal{F}$ already lights both $P$ and $Q$, the AND output retains all of $\mathcal{F}$ and returns to weight~$3$.
+\end{itemize}
+If $P = A$ or $Q = A$, then at $p$ wire $L$ triggers either the heavy-wire or absorption obstruction (or, if $P = A$ and $L$ never exits, \texttt{blocked3}/\texttt{blocked4}). Therefore $P = X \ne A$; write $Y$ for the remaining non-$A$ root. Then $L$'s first exit (if any) must use $Q = Y$, and whenever $L$ is a double after its first exit it has color~$A$.
+
+\emph{Step 2: Eliminating external wires and $A$-exits in $[t_3, p]$.}
+Call any double other than $L$ with a non-$A$ witness an \emph{external wire}. Let $t^*$ be right after the last $A$-exit in $[t_3, p]$ (or $t^* = t_3$ if none exists), so no double exits through $A$ in $[t^*, p]$.
+
+Suppose an external wire $T$ exists at some moment in $[t^*, p]$. Using a cross-$X$ pair of $L$ (intersecting $T$'s witness if $T$ is $X$-colored, plus a point of $Y$; or paired with $T$'s $Y$-witness), we obtain a weight-$4$ input $I$ lighting exactly $\{X, Y, L, T\}$ and leaving $A$ dark (note $T$'s $X$-witness cannot itself be a cross-$X$ pair, as that would light three or four wires on a weight-$2$ or weight-$3$ input). Track $I$ to $p$ maintaining the invariant: $X, Y, L$ are lit ($\w(L) \le 3$), $A$ is dark, and the unique fourth lit wire $Z$, whenever $\w(Z) = 4$, possesses a weight-$\le 4$ co-lit witness with~$A$.
+\begin{itemize}[leftmargin=1.8em]
+  \item Neither a weight-$3$ wire nor a weight-$4$ wire with a co-lit witness can compare with $A$, and no double exits through $A$ in $[t^*, p]$, so $A$ stays dark.
+  \item A single lit non-root moving along OR preserves or lowers weight and preserves co-lit witnesses; exiting at a lit root $X$ or $Y$ leaves a weight-$3$ wire.
+  \item A new lit weight-$4$ wire can only arise when $L$ and $Z$ compare directly, which forces $\w(L) = \w(Z) = 2$ (otherwise a heavy gate would have non-dead AND). If either double has color~$A$, combining that $A$-witness with any witness of the other gives a weight-$\le 4$ co-lit witness with $A$ for $\mathrm{AND}(L, Z)$. If neither has color~$A$, then $L$ is before its first exit (carrying all cross-$X$ pairs): if $Z$ has color~$X$, an overlapping cross-$X$ pair shows $\w(\mathrm{AND}(L, Z)) \le 3$; if $Z$ has color~$Y$, then $\mathrm{OR}(L, Z)$ acquires both $X$ and $Y$, so it can neither exit through $Y$ nor survive to $p$ (where color~$A$ also appears, contradicting that at most two colors appear at~$p$).
+\end{itemize}
+Thus at $p$, input $I$ contradicts the protected-root property of~$A$. Hence no external wire exists anywhere in $[t^*, p]$.
+
+Now suppose a last $A$-exit existed at $t^*$ (consuming some non-$A$ pair $\{x, y\} \subseteq Z \in \{X, Y\}$ from a double distinct from~$L$). Its weight-$3$ AND output $K$ lights on $\{x, y, a\}$ for every $a \in A$. In $[t^*, p]$, every double other than $L$ has only color~$A$, so $K$ cannot meet them; nor can $K$ meet $L$ if $L$ has color~$A$ or if $Z = X$ (overlapping cross-$X$ pair). Only if $Z = Y$ can $K$ be absorbed by pre-exit $X$-colored $L$, and if $L$ then exits through $Y$ the witnesses $\{x, y, a\}$ survive back to weight~$3$ (after which every double has color~$A$, so it stays weight~$3$ to~$p$). At $p$, either $K$ arrives as a weight-$3$ wire (triggering \texttt{blocked6}, \texttt{blocked7} using $L$'s cross-$X$ pairs when $Z = X$, or \texttt{blocked8} when $Z = Y$), or $X$-colored $L$ arrives with $\{x, y, a\}$ while the other two doubles are $A$-colored (triggering \texttt{blocked5}). Contradiction! Thus $[t_3, p]$ has neither $A$-exits nor external wires.
+
+\emph{Step 3: The penultimate root merge ($5 \to 4$).}
+Let $t_4$ be the moment the root count drops from $5$ to $4$. In $[t_4, t_3]$, the four roots are $A$, $Y$, and the two subgroups $X_1, X_2$ of $X$. Right before $t_3$, every double has only color~$A$. If any non-$A$ double existed in $[t_4, t_3]$, take its last exit $g'$ before $t_3$ (consuming a pair $\{x, y\}$ of color $Z \in \{X_1, X_2, Y\}$).
+\begin{itemize}[leftmargin=1.8em]
+  \item If $g'$ uses $A$, its weight-$3$ output survives cleanly to $t_3$ (since all later doubles in $[t_4, t_3]$ are $A$-colored) and then triggers the exact same contradiction as in Step~2.
+  \item If $g'$ uses a non-$A$ root $R \in \{X_1, X_2, Y\} \setminus \{Z\}$, let $S$ be the third non-$A$ root and take the weight-$4$ input $\{x, y, r, s\}$ ($r \in R, s \in S$). Just as in Section~\ref{sec:four-root}, right before $t_3$ the four lit wires are $X_1, X_2, Y$ and one wire $W$ of weight $2$ or $3$, with $A$ dark. Across the $t_3$ merge $(X_1, X_2) \to (X, L)$, both $X_1$ and $X_2$ are lit, yielding $\{X, Y, L, W\}$ lit and $A$ dark---which feeds directly into Step~2's invariant from $t_3$ to $p$, contradicting that $A$ is protected.
+\end{itemize}
+Therefore, every double in $[t_4, t_3]$ has only color~$A$. Hence the $5 \to 4$ merge at $t_4$ must form root $A$, creating a double $M$ with all cross-$A$ pairs. If $M$ reaches $p$ without exiting, it triggers \texttt{blocked3} or \texttt{blocked4}. Otherwise $M$ exits through some $Q \in \{X_1, X_2, X, Y\}$, creating a weight-$3$ wire $K$ carrying $(\text{cross-}A) \times Q$. Wire $K$ cannot meet any $A$-colored double; if $Q \in \{X_1, X_2, X\}$, any single point of $Q$ pairs into a cross-$X$ pair of $L$, so $K$ cannot meet $L$ either and arrives at $p$ triggering \texttt{blocked6} or \texttt{blocked7}. If $Q = Y$, then $K$ either arrives at $p$ as weight~$3$ (even if absorbed by $L$ and re-exited through $Y$), triggering \texttt{blocked6} or \texttt{blocked8}, or arrives absorbed on $X$-colored $L$, triggering \texttt{blocked5}. Every branch yields a contradiction, completing the proof of Theorem~\ref{thm:main}. \hfill\qedsymbol
+
+\section{Lean 4 Formalization and Independent Verification}
+\label{sec:lean}
+
+The complete proof of Theorem~\ref{thm:main} (exact comparator count $\Uhat_4(n) = 3n - 10$ for all $n \ge 6$) is formalized in Lean~4.24.0 using Mathlib (pinned in \texttt{lake-manifest.json}), with \texttt{warningAsError = true} enabled globally.
+
+\begin{itemize}[leftmargin=1.8em,itemsep=2pt,topsep=3pt]\sloppy
+  \item \textbf{Auditable top-level statements:} \texttt{Review.fourLargest} in \texttt{Audit.lean} states Theorem~\ref{thm:main} directly over $\N$ with explicit wire inequalities (and \texttt{TopK.runVal\_perm} proves permutation preservation), while \texttt{TopK.optimalValues} in \texttt{TopK.lean} states it for every nontrivial linear order $\beta$. Inspecting the statement fidelity requires reading only three short definition files: \texttt{TopK/Basic.lean}, \texttt{TopK/Threshold.lean}, and \texttt{TopK/Standard.lean}.
+  \item \textbf{Kernel-checked finite exclusions:} \nolinkurl{TopK/Finite/Checker.lean} formally proves soundness of the column-bitset search procedure with clique pruning, and \nolinkurl{TopK/Finite/BlockedCases.lean} discharges \texttt{blocked0} through \texttt{blocked14} via \texttt{decide +kernel}. Neither \texttt{native\_decide} nor external SAT, Python, or JavaScript solvers are trusted by the Lean proof.
+  \item \textbf{Axiom audit:} Running \texttt{lake build} and \texttt{lake env lean} with \texttt{-DwarningAsError=true} on \texttt{Audit.lean} (automated via \texttt{python check.py proof}) confirms that \nolinkurl{Review.fourLargest}, \nolinkurl{TopK.optimalValues}, \nolinkurl{TopK.upper_standard}, \nolinkurl{TopK.lower}, and all fifteen finite exclusions (\nolinkurl{TopK.Finite.blocked0} through \texttt{blocked14}) depend solely on Lean's three standard axioms (\texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound}), with zero \texttt{sorry}, zero custom axioms, and zero \nolinkurl{Lean.ofReduceBool} or \nolinkurl{Lean.trustCompiler} dependencies.
+  \item \textbf{Independent cross-checks and scope:} Two independent enumerators (a column-bitset Python search and row-based JavaScript searches) independently confirm the finite obstructions in under $3$~seconds. Note that while the $O(\log n)$ depth analysis of Proposition~\ref{prop:upper} is straightforward from the binary merge recurrence (and depth~$10$ at $n=14$ is Lean-verified in \texttt{sorting/Select4.lean}), the formal Lean theorem \texttt{TopK.optimalValues} certifies comparator count rather than asymptotic depth.
+\end{itemize}
+
+\section*{AI-Assisted Research, Review Status, and License}
+\addcontentsline{toc}{section}{AI-Assisted Research, Review Status, and License}
+
+The mathematical proof and Lean~4 formalization presented in this paper were produced by \textbf{GPT6.2astra} under problem selection and direction by SiliconRaven. \textbf{This paper and its accompanying repository have not undergone human review or external peer review}, and priority against the full sorting-network literature has not yet been independently verified. No claim of priority is made prior to community review. To minimize trust barriers, the entire main theorem ($\Uhat_4(n) = 3n - 10$ for all $n \ge 6$) has been formalized and kernel-checked in Lean~4.24.0 so that verification reduces to inspecting the top-level definitions in \texttt{Audit.lean} and replaying the build.
+
+This paper (\texttt{paper/}) is licensed under the \emph{Creative Commons Attribution 4.0 International} license (CC BY 4.0, \url{https://creativecommons.org/licenses/by/4.0/}). The accompanying Lean~4 formalization, generators, and verification scripts are licensed under the \emph{Apache License, Version 2.0}.
+
+{\small
+\begin{thebibliography}{9}
+\setlength{\itemsep}{2pt}
+
+\bibitem{Alekseev1969}
+V.~E. Alekseev,
+\emph{Sorting algorithms with minimum memory},
+Kibernetika \textbf{5} (1969), no.~5, 99--103 (Russian); English translation in Cybernetics \textbf{5} (1969), 642--648.
+
+\bibitem{KnuthTAOCP3}
+D.~E. Knuth,
+\emph{The Art of Computer Programming, Volume~3: Sorting and Searching},
+2nd ed., Addison-Wesley, Reading, MA, 1998, Section~5.3.4.
+
+\bibitem{KnuthErrata}
+D.~E. Knuth,
+\emph{Errata and Addenda for The Art of Computer Programming, Volume~3},
+Exercise~5.3.4--20(b) (attributing the $3n-10$ four-selection construction to M.~W. Green),
+\url{https://marcinciura.github.io/all3-prepre.pdf}.
+
+\bibitem{Yao1980}
+A.~C.-C. Yao,
+\emph{Bounds on selection networks},
+SIAM Journal on Computing \textbf{9} (1980), no.~3, 566--582.
+
+\bibitem{Tomar2026}
+T.~S. Tomar,
+\emph{Exact sizes of networks that select the three or four largest of $n$ elements},
+preprint, 2026, \url{https://hexagonmath.org/pdf/2611.00374v1}.
+
+\end{thebibliography}
+}
+
+\end{document}
